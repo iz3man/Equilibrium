@@ -16,6 +16,16 @@ if "-s" not in args:
     print("\t\tLogical Addresses\n\t\tTransmit\n\t\tPassthrough")
     print(f"\tPhysical Address           : {pa}\n\tLogical Address Mask       : 0x0010")
 
+if "-S" in args:
+    for la, role, pa, name, vendor in ((0, "TV", "0.0.0.0", "TV", "0x0000f0 (Samsung)"),
+                                       (1, "Recording Device 1", "3.3.0.0", "CoreELEC", "0x001582 (Pulse-Eight)"),
+                                       (5, "Audio System", "3.0.0.0", "AVR-X1300W", "0x0005cd (Denon)")):
+        print(f"\n\tSystem Information for device {la} ({role}) from device 4 (Playback Device 1):")
+        print(f"\t\tPhysical Address           : {pa}\n\t\tVendor ID                  : {vendor}")
+        print(f"\t\tOSD Name                   : '{name}'\n\t\tPower Status               : On")
+    print("\n\tTopology:\n\n\t    0.0.0.0: TV\n")
+    sys.exit(0)
+
 if "--to" in args:
     to = args[args.index("--to") + 1]
     print(f"\nTransmit from Playback Device 1 to Audio System (4 to {to}):")

@@ -4,7 +4,7 @@ from starlette.responses import RedirectResponse
 
 from Api.lifespan import lifespan, lifespan_dev
 from Api.models.ServerInfo import ServerInfo
-from Api.routers import commands, devices, images, scenes, websockets, macros, bluetooth, system
+from Api.routers import commands, devices, images, scenes, websockets, macros, bluetooth, system, cec, keymaps
 
 
 def app_generator(dev: bool = False):
@@ -14,6 +14,8 @@ def app_generator(dev: bool = False):
         app = FastAPI(lifespan=lifespan)
 
     app.mount("/ui", StaticFiles(directory="web", html=True), name="ui")
+    # Setup page for keymaps and CEC commands (plain HTML, independent of the Flutter UI in web/)
+    app.mount("/tools", StaticFiles(directory="tools", html=True), name="tools")
     app.include_router(commands.router)
     app.include_router(devices.router)
     app.include_router(bluetooth.router)
@@ -22,6 +24,8 @@ def app_generator(dev: bool = False):
     app.include_router(scenes.router)
     app.include_router(websockets.router)
     app.include_router(system.router)
+    app.include_router(cec.router)
+    app.include_router(keymaps.router)
 
     @app.get("/", include_in_schema=False)
     def redirect():

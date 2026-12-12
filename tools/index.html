@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equilibrium – Einrichtung</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #667085; --line: #e3e6eb;
+    --accent: #2f6fde; --accent-soft: #e8f0fd; --ok: #1f8a4c; --err: #c8372d; --hl: #fff4cc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171c; --panel: #1c2027; --text: #e6e9ee; --muted: #98a2b3; --line: #2c323c;
+            --accent: #6d9cf0; --accent-soft: #233149; --ok: #49b97a; --err: #ef6a5f; --hl: #3d3517; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 18px 24px 0; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  header p { margin: 0 0 14px; color: var(--muted); }
+  nav { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+  nav button { border: 0; background: none; color: var(--muted); padding: 10px 14px; font: inherit; cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  main { padding: 20px 24px 60px; max-width: 980px; }
+  section { display: none; } section.active { display: block; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+  .panel h2 { font-size: 16px; margin: 0 0 10px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+  label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+  select, input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); min-width: 0; }
+  button.btn { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.btn:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  td select { width: 100%; }
+  tr.hl td { background: var(--hl); transition: background .3s; }
+  .key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  #toast { position: fixed; right: 18px; bottom: 18px; max-width: 420px; padding: 10px 14px; border-radius: 8px; color: #fff; background: var(--ok); box-shadow: 0 4px 16px rgba(0,0,0,.2); opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; } #toast.err { background: var(--err); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
+  .learn-box { padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); margin-bottom: 10px; display: none; }
+  .learn-box.show { display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Equilibrium – Einrichtung</h1>
+  <p>Companion-Tasten belegen, Aktivitätstasten zuweisen und CEC-Befehle anlegen.</p>
+</header>
+<nav>
+  <button data-tab="keys" class="active">Tastenbelegung</button>
+  <button data-tab="activities">Aktivitätstasten</button>
+  <button data-tab="cec">CEC-Befehle</button>
+</nav>
+<main>
+
+<section id="keys" class="active">
+  <div class="panel">
+    <h2>Belegung wählen</h2>
+    <div class="row">
+      <label>Belegung<select id="km-select"></select></label>
+      <label>oder neue Belegung<input id="km-new" placeholder="z. B. kodi" size="14"></label>
+      <button class="btn" id="km-load">Laden</button>
+      <span id="km-active" class="hint"></span>
+    </div>
+    <p class="hint">Eine Belegung gilt, solange die Szene läuft, die sie verwendet (Spalte „Belegung“ bei den Szenen unten). „default“ gilt, wenn keine Szene läuft.</p>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <h2 style="margin:0;flex:1">Tasten <span id="km-name" class="pill"></span></h2>
+      <button class="btn" id="learn">Taste drücken …</button>
+      <button class="btn primary" id="km-save">Speichern</button>
+    </div>
+    <div id="learn-box" class="learn-box">Jetzt eine Taste auf der Companion drücken (20 s) …</div>
+    <table>
+      <thead><tr><th style="width:22%">Companion-Taste</th><th>Befehl</th><th style="width:90px"></th></tr></thead>
+      <tbody id="km-rows"></tbody>
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>Szenen und ihre Belegung</h2>
+    <table>
+      <thead><tr><th>Szene</th><th>Belegung</th><th style="width:110px"></th></tr></thead>
+      <tbody id="scene-rows"></tbody>
+    </table>
+  </div>
+</section>
+
+<section id="activities">
+  <div class="panel">
+    <h2>Aktivitätstasten</h2>
+    <p class="hint">Diese Tasten starten eine Szene. „Off“ beendet immer die laufende Szene.</p>
+    <table><tbody id="act-rows"></tbody></table>
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="act-save">Speichern</button></div>
+  </div>
+</section>
+
+<section id="cec">
+  <div class="panel">
+    <div class="row">
+      <h2 style="margin:0;flex:1">Geräte am HDMI-Bus</h2>
+      <span id="cec-status" class="hint"></span>
+      <button class="btn" id="cec-scan">Bus absuchen</button>
+    </div>
+    <table>
+      <thead><tr><th>Adresse</th><th>Name</th><th>HDMI-Adresse</th><th>Typ</th><th>Hersteller</th><th>Ein/Aus</th></tr></thead>
+      <tbody id="cec-devices"><tr><td colspan="6" class="hint">Noch nicht gesucht.</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>Befehl zusammenstellen</h2>
+    <div class="row">
+      <label>Zielgerät<select id="c-target"></select></label>
+      <label>Aktion<select id="c-action"></select></label>
+      <label id="c-ui-wrap">Taste (User Control)<select id="c-ui"></select></label>
+      <label id="c-param-wrap">Parameter<input id="c-param" size="22"></label>
+    </div>
+    <p class="hint" id="c-help"></p>
+    <div class="row"><button class="btn" id="c-test">Testen</button></div>
+    <h2 style="margin-top:14px">Als Befehl speichern</h2>
+    <div class="row">
+      <label>Name<input id="c-name" size="24" placeholder="z. B. Kodi Info"></label>
+      <label>Tastenart<select id="c-button"></select></label>
+      <label>Gruppe<select id="c-group"></select></label>
+      <button class="btn primary" id="c-save">Speichern</button>
+    </div>
+  </div>
+</section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const api = async (method, path, body) => {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let data = null; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!r.ok) throw new Error((data && data.detail) ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)) : `${r.status} ${r.statusText}`);
+  return data;
+};
+let toastTimer;
+const toast = (msg, err = false) => {
+  const t = $("#toast"); t.textContent = msg; t.className = "show" + (err ? " err" : "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "", err ? 6000 : 2500);
+};
+const opt = (value, text, selected) => { const o = document.createElement("option"); o.value = value ?? ""; o.textContent = text; if (selected) o.selected = true; return o; };
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button, section").forEach(e => e.classList.remove("active"));
+  b.classList.add("active"); $("#" + b.dataset.tab).classList.add("active");
+});
+
+// ---------- shared data ----------
+let commands = [], scenes = [], enums = {}, buttonOrder = [];
+const typeLabel = { ir: "IR", bluetooth: "BT", network: "Netz", script: "Skript", integration: "HA", cec: "CEC" };
+async function loadCommands() { commands = await api("GET", "/commands/"); }
+async function loadScenes() { scenes = await api("GET", "/scenes/"); }
+async function loadEnums() {
+  const spec = await api("GET", "/openapi.json");
+  const s = spec.components.schemas;
+  enums = { button: s.RemoteButton?.enum ?? ["other"], group: s.CommandGroupType?.enum ?? ["other"], cec: s.CecAction?.enum ?? [] };
+}
+function commandSelect(selectedId) {
+  const sel = document.createElement("select");
+  sel.append(opt("", "— nichts —", selectedId == null));
+  const byType = {};
+  commands.forEach(c => (byType[c.type] ??= []).push(c));
+  Object.keys(byType).sort().forEach(t => {
+    const g = document.createElement("optgroup"); g.label = typeLabel[t] ?? t;
+    byType[t].sort((a, b) => a.name.localeCompare(b.name)).forEach(c => g.append(opt(c.id, `${c.name}  (#${c.id})`, c.id === selectedId)));
+    sel.append(g);
+  });
+  return sel;
+}
+
+// ---------- keymaps ----------
+let currentKeymap = null;
+async function refreshKeymapList(select) {
+  const { keymaps, active } = await api("GET", "/keymaps/");
+  const sel = $("#km-select"); sel.innerHTML = "";
+  keymaps.forEach(n => sel.append(opt(n, n, n === (select ?? active ?? keymaps[0]))));
+  $("#km-active").textContent = active ? `aktiv: ${active}` : "";
+  return keymaps;
+}
+async function loadKeymap(name) {
+  const km = await api("GET", `/keymaps/${encodeURIComponent(name)}`);
+  currentKeymap = name;
+  $("#km-name").textContent = name + (km.exists ? "" : " (neu)");
+  const body = $("#km-rows"); body.innerHTML = "";
+  // JS objects put number-like keys ("0".."9") first, so render in the remote's order
+  const order = buttonOrder.length ? buttonOrder : Object.keys(km.keys);
+  order.filter(b => b in km.keys).map(b => [b, km.keys[b]]).forEach(([button, id]) => {
+    const tr = document.createElement("tr"); tr.dataset.button = button;
+    const td1 = document.createElement("td"); td1.className = "key"; td1.textContent = button;
+    const td2 = document.createElement("td"); td2.append(commandSelect(id));
+    const td3 = document.createElement("td");
+    const test = document.createElement("button"); test.className = "btn"; test.textContent = "Senden";
+    test.onclick = async () => {
+      const v = td2.querySelector("select").value;
+      if (!v) return toast("Keine Belegung", true);
+      try { await api("POST", `/commands/${v}/send`); toast("Gesendet"); } catch (e) { toast(e.message, true); }
+    };
+    td3.append(test);
+    tr.append(td1, td2, td3); body.append(tr);
+  });
+}
+$("#km-load").onclick = async () => {
+  const name = $("#km-new").value.trim() || $("#km-select").value;
+  if (!name) return;
+  try { await loadKeymap(name); $("#km-new").value = ""; } catch (e) { toast(e.message, true); }
+};
+$("#km-select").onchange = () => loadKeymap($("#km-select").value).catch(e => toast(e.message, true));
+$("#km-save").onclick = async () => {
+  if (!currentKeymap) return;
+  const keys = {};
+  document.querySelectorAll("#km-rows tr").forEach(tr => { const v = tr.querySelector("select").value; keys[tr.dataset.button] = v ? Number(v) : null; });
+  try {
+    await api("PUT", `/keymaps/${encodeURIComponent(currentKeymap)}`, keys);
+    toast(`Belegung „${currentKeymap}“ gespeichert`);
+    await refreshKeymapList(currentKeymap); await loadKeymap(currentKeymap); renderScenes();
+  } catch (e) { toast(e.message, true); }
+};
+$("#learn").onclick = async () => {
+  if (!currentKeymap) return toast("Erst eine Belegung laden", true);
+  const btn = $("#learn"); btn.disabled = true; $("#learn-box").classList.add("show");
+  try {
+    const { button } = await api("POST", "/keymaps/learn?timeout=20");
+    const tr = document.querySelector(`#km-rows tr[data-button="${CSS.escape(button)}"]`);
+    if (!tr) { toast(`„${button}“ ist eine feste Taste (Off/Aktivität) und hier nicht belegbar`, true); return; }
+    document.querySelectorAll("#km-rows tr.hl").forEach(r => r.classList.remove("hl"));
+    tr.classList.add("hl"); tr.scrollIntoView({ block: "center", behavior: "smooth" }); tr.querySelector("select").focus();
+    toast(`Taste erkannt: ${button}`);
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; $("#learn-box").classList.remove("show"); }
+};
+
+// ---------- scenes ----------
+async function renderScenes() {
+  const { keymaps } = await api("GET", "/keymaps/");
+  const body = $("#scene-rows"); body.innerHTML = "";
+  scenes.forEach(sc => {
+    const tr = document.createElement("tr");
+    const sel = document.createElement("select");
+    sel.append(opt("", "— keine —", !sc.keymap));
+    new Set([...keymaps, ...(sc.keymap ? [sc.keymap] : [])]).forEach(n => sel.append(opt(n, n, n === sc.keymap)));
+    const save = document.createElement("button"); save.className = "btn"; save.textContent = "Übernehmen";
+    save.onclick = async () => {
+      try {
+        await api("PATCH", `/scenes/${sc.id}`, { name: sc.name, keymap: sel.value || null, device_ids: (sc.devices ?? []).map(d => d.id) });
+        await loadScenes(); renderScenes(); toast(`Szene „${sc.name}“: Belegung ${sel.value || "keine"}`);
+      } catch (e) { toast(e.message, true); }
+    };
+    const td = (c) => { const d = document.createElement("td"); d.append(c); return d; };
+    tr.append(td(document.createTextNode(`${sc.name} (#${sc.id})`)), td(sel), td(save));
+    body.append(tr);
+  });
+}
+
+// ---------- activities ----------
+async function renderActivities() {
+  const act = await api("GET", "/keymaps/activities/");
+  const body = $("#act-rows"); body.innerHTML = "";
+  Object.entries(act).forEach(([button, sceneId]) => {
+    const tr = document.createElement("tr"); tr.dataset.button = button;
+    const sel = document.createElement("select");
+    sel.append(opt("", "— keine Szene —", sceneId == null));
+    scenes.forEach(sc => sel.append(opt(sc.id, sc.name, sc.id === sceneId)));
+    const a = document.createElement("td"); a.className = "key"; a.textContent = button;
+    const b = document.createElement("td"); b.append(sel);
+    tr.append(a, b); body.append(tr);
+  });
+}
+$("#act-save").onclick = async () => {
+  const data = {};
+  document.querySelectorAll("#act-rows tr").forEach(tr => { const v = tr.querySelector("select").value; data[tr.dataset.button] = v ? Number(v) : null; });
+  try { await api("PUT", "/keymaps/activities/", data); toast("Aktivitätstasten gespeichert"); } catch (e) { toast(e.message, true); }
+};
+
+// ---------- CEC ----------
+const roleTarget = [[0, "TV (0)"], [5, "Audio-System / AVR (5)"], [15, "alle (15)"]];
+let cecDevices = [];
+const actionHelp = {
+  volume_up: "Lauter an das Audio-System. Wiederholt sich, solange die Companion-Taste gehalten wird.",
+  volume_down: "Leiser an das Audio-System. Wiederholt sich beim Halten.",
+  mute: "Stumm ein/aus.",
+  power_on: "TV (0): Image View On. Andere Geräte: Taste „power-on-function“.",
+  standby: "Standby an das Zielgerät (15 = alle Geräte).",
+  system_audio_on: "AVR einschalten und TV-Ton übernehmen. Parameter optional: HDMI-Adresse, Standard 0.0.0.0.",
+  user_control: "Eine Fernbedienungstaste an das Zielgerät, z. B. Navigation an Kodi. Wiederholt sich beim Halten.",
+  set_stream_path: "Schaltet TV und AVR auf das Gerät mit dieser HDMI-Adresse um (Parameter, z. B. 3.3.0.0).",
+  raw: "Beliebige cec-ctl-Argumente als Parameter, z. B. --to 5 --give-audio-status",
+};
+function renderTargets() {
+  const sel = $("#c-target"); const keep = sel.value; sel.innerHTML = "";
+  sel.append(opt("", "Standard der Aktion"));
+  const seen = new Set();
+  cecDevices.forEach(d => { seen.add(d.logical_address); sel.append(opt(d.logical_address, `${d.name ?? d.role} (${d.logical_address}, ${d.physical_address ?? "?"})`)); });
+  roleTarget.forEach(([la, label]) => { if (!seen.has(la)) sel.append(opt(la, label)); });
+  if (keep) sel.value = keep;
+}
+function updateCecForm() {
+  const a = $("#c-action").value;
+  $("#c-ui-wrap").style.display = a === "user_control" ? "" : "none";
+  $("#c-param-wrap").style.display = ["set_stream_path", "raw", "system_audio_on"].includes(a) ? "" : "none";
+  $("#c-help").textContent = actionHelp[a] ?? "";
+  if (a === "set_stream_path" && !$("#c-param").value) {
+    const t = cecDevices.find(d => String(d.logical_address) === $("#c-target").value);
+    if (t?.physical_address) $("#c-param").value = t.physical_address;
+  }
+}
+function cecPayload() {
+  const a = $("#c-action").value, t = $("#c-target").value;
+  const p = { cec_action: a, cec_target: t === "" ? null : Number(t), cec_param: null };
+  if (a === "user_control") p.cec_param = $("#c-ui").value;
+  else if (["set_stream_path", "raw", "system_audio_on"].includes(a)) p.cec_param = $("#c-param").value.trim() || null;
+  if (a === "set_stream_path") p.cec_target = null;
+  return p;
+}
+$("#c-action").onchange = updateCecForm;
+$("#c-target").onchange = updateCecForm;
+$("#cec-scan").onclick = async () => {
+  const b = $("#cec-scan"); b.disabled = true; b.textContent = "Suche …";
+  try {
+    cecDevices = await api("GET", "/cec/devices");
+    const body = $("#cec-devices"); body.innerHTML = "";
+    if (!cecDevices.length) body.innerHTML = '<tr><td colspan="6" class="hint">Kein anderes Gerät antwortet.</td></tr>';
+    cecDevices.forEach(d => {
+      const tr = document.createElement("tr");
+      [d.logical_address, d.name ?? "", d.physical_address ?? "", d.device_type ?? d.role, d.vendor ?? "", d.power ?? ""].forEach(v => { const td = document.createElement("td"); td.textContent = v; tr.append(td); });
+      body.append(tr);
+    });
+    renderTargets(); updateCecForm();
+  } catch (e) { toast(e.message, true); }
+  finally { b.disabled = false; b.textContent = "Bus absuchen"; }
+};
+$("#c-test").onclick = async () => {
+  try { await api("POST", "/cec/test", cecPayload()); toast("Gesendet und vom Gerät bestätigt"); } catch (e) { toast(e.message, true); }
+};
+$("#c-save").onclick = async () => {
+  const name = $("#c-name").value.trim();
+  if (!name) return toast("Bitte einen Namen eingeben", true);
+  try {
+    const c = await api("POST", "/commands/", { name, button: $("#c-button").value, command_group: $("#c-group").value, type: "cec", ...cecPayload() });
+    toast(`Befehl „${c.name}“ angelegt (#${c.id})`);
+    await loadCommands(); if (currentKeymap) loadKeymap(currentKeymap);
+  } catch (e) { toast(e.message, true); }
+};
+
+// ---------- start ----------
+(async () => {
+  try {
+    await Promise.all([loadCommands(), loadScenes(), loadEnums()]);
+    buttonOrder = (await api("GET", "/keymaps/buttons")).command_buttons;
+    const list = await refreshKeymapList();
+    if (list.length) await loadKeymap($("#km-select").value);
+    renderScenes(); renderActivities();
+
+    (enums.cec.length ? enums.cec : Object.keys(actionHelp)).forEach(a => $("#c-action").append(opt(a, a)));
+    const ui = await api("GET", "/cec/ui-commands");
+    ui.forEach(u => $("#c-ui").append(opt(u.name, `${u.name} (0x${u.code.toString(16).padStart(2, "0")})`)));
+    enums.button.forEach(b => $("#c-button").append(opt(b, b, b === "other")));
+    enums.group.forEach(g => $("#c-group").append(opt(g, g, g === "other")));
+    renderTargets(); updateCecForm();
+
+    const st = await api("GET", "/cec/status");
+    $("#cec-status").textContent = st.available ? `${st.device}, HDMI-Adresse ${st.physical_address ?? "unbekannt"}` : "CEC nicht verfügbar";
+  } catch (e) { toast(e.message, true); }
+})();
+</script>
+</body>
+</html>

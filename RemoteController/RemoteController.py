@@ -35,8 +35,8 @@ class RemoteController:
 
     status: StatusReport = StatusReport()
 
-    keymap: Dict[str, int] = []
-    keymap_scene: Dict[str, int] = []
+    keymap: Dict[str, int] = {}
+    keymap_scene: Dict[str, int] = {}
 
     logger: logging
     is_dev: Boolean
@@ -45,6 +45,8 @@ class RemoteController:
     ir_manager: IrManager
     ha_manager: HaManager|None = None
     cec_manager: CecManager|None = None
+    active_keymap_name: str|None = None
+    _learn: tuple|None = None
     queue: AsyncQueueManager
 
     status_callback: AsyncJsonCallback|None = None
@@ -503,15 +505,19 @@ class RemoteController:
         # A missing keymap must not abort scene start/stop: the scene's macros still have to run
         try:
             with open("config/keymap_scenes.json", "r") as file:
-                keymap_scene_data = file.read()
-                self.keymap_scene = json.loads(keymap_scene_data)
+                self.keymap_scene = json.loads(file.read())
+        except FileNotFoundError:
+            self.logger.warning("\"config/keymap_scenes.json\" not found, activity buttons start no scene.")
 
+        try:
             with open(f"config/keymap_{keymap_name}.json") as file:
                 keymap_data = file.read()
                 self.keymap = json.loads(keymap_data)
         except FileNotFoundError as e:
             self.logger.warning(f"Keymap \"{keymap_name}\" not loaded: {e}. Keeping the previous keymap.")
             return
+
+        self.active_keymap_name = keymap_name
 
         self.cached_commands = {}
         for command_id in self.keymap.values():
@@ -613,7 +619,33 @@ class RemoteController:
 
         return keymap_suggestion
 
+    async def learn_button(self, timeout: float) -> str | None:
+        """
+        Waits for the next button on the RF remote and returns its name instead of executing it.
+        Returns None on timeout. Used by the web tools to assign buttons.
+        """
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+        self._learn = (loop, future)
+        try:
+            return await asyncio.wait_for(future, timeout)
+        except asyncio.TimeoutError:
+            return None
+        finally:
+            self._learn = None
+
+    def reload_keymaps(self):
+        """Re-reads the activity keymap and the active keymap after they were changed via the API."""
+        self.load_key_map(self.active_keymap_name or "default")
+
     def handle_button_press(self, button):
+        # Called from the RF listener thread
+        learn = self._learn
+        if learn is not None:
+            loop, future = learn
+            loop.call_soon_threadsafe(lambda: future.done() or future.set_result(button))
+            return
+
         if button == "Off":
             self.queue.enqueue_task(self.stop_current_scene())
             return

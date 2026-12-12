@@ -110,3 +110,43 @@ def test_setup_warns_on_invalid_physical_address(log, monkeypatch, caplog):
     assert asyncio.run(m.setup())
     assert m.physical_address == "f.f.f.f"
     assert "no valid physical address" in caplog.text
+
+
+# Output of "cec-ctl -d /dev/cec0 -S" on the Pi 3B behind the Denon (shortened driver info)
+TOPOLOGY = """Driver Info:
+	Driver Name                : vc4_hdmi
+	Physical Address           : 3.6.0.0
+	Logical Address Mask       : 0x0010
+
+	  Logical Address          : 4 (Playback Device 1)
+	    Primary Device Type    : Playback
+
+	System Information for device 5 (Audio System) from device 4 (Playback Device 1):
+		CEC Version                : 1.4
+		Physical Address           : 3.0.0.0
+		Primary Device Type        : Audio System
+		Vendor ID                  : 0x0005cd (Denon)
+		OSD Name                   : 'AVR-X1300W'
+		Power Status               : On
+
+	Topology:
+
+	    3.0.0.0: Audio System
+	        3.6.0.0: Playback Device 1
+"""
+
+
+def test_parse_topology():
+    devices = CecManager.parse_topology(TOPOLOGY)
+    assert devices == [{
+        "logical_address": 5, "role": "Audio System", "cec_version": "1.4",
+        "physical_address": "3.0.0.0", "device_type": "Audio System",
+        "vendor": "0x0005cd (Denon)", "name": "AVR-X1300W", "power": "On",
+    }]
+
+
+def test_ui_commands_cover_used_names():
+    from CecManager.ui_commands import UI_COMMANDS
+    for name in ("volume-up", "volume-down", "mute", "power-on-function", "select", "back",
+                 "f2-red", "number-0-or-number-10", "media-context-sensitive-menu"):
+        assert name in UI_COMMANDS

@@ -16,6 +16,7 @@ CEC_BROADCAST = 15
 REPEAT_INTERVAL_S = 0.4
 
 COMMAND_TIMEOUT_S = 5
+SCAN_TIMEOUT_S = 30
 
 DEFAULT_TARGETS = {
     CecAction.VOLUME_UP: CEC_AUDIO_SYSTEM,
@@ -91,14 +92,14 @@ class CecManager:
                 return stripped.split(":", 1)[1].strip()
         return None
 
-    async def _run(self, args: list[str]) -> str:
+    async def _run(self, args: list[str], timeout: float = COMMAND_TIMEOUT_S) -> str:
         cmd = [self.cec_ctl, "-d", self.device, *args]
         self.logger.debug(f"Running {' '.join(cmd)}")
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=COMMAND_TIMEOUT_S)
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except asyncio.TimeoutError:
             proc.kill()
             raise CecError(f"timeout running {' '.join(cmd)}")
@@ -134,6 +135,49 @@ class CecManager:
     async def _send(self, args: list[str]) -> str:
         # -s skips the adapter info dump that cec-ctl prints by default
         return await self._run(["-s", *args])
+
+    async def scan_bus(self) -> list[dict]:
+        """
+        Lists the other devices on the bus via "cec-ctl -S" (show topology), which polls every logical
+        address and asks each answering device for its name, address, type, vendor and power status.
+        """
+        out = await self._run(["-S"], timeout=SCAN_TIMEOUT_S)
+        return self.parse_topology(out)
+
+    @staticmethod
+    def parse_topology(out: str) -> list[dict]:
+        devices = []
+        current = None
+        fields = {
+            "Physical Address": "physical_address",
+            "Primary Device Type": "device_type",
+            "Vendor ID": "vendor",
+            "OSD Name": "name",
+            "Power Status": "power",
+            "CEC Version": "cec_version",
+        }
+        header = re.compile(r"System Information for device (\d+) \(([^)]*)\)")
+        for line in out.splitlines():
+            m = header.search(line)
+            if m:
+                current = {"logical_address": int(m.group(1)), "role": m.group(2)}
+                devices.append(current)
+                continue
+            if current is None:
+                continue
+            stripped = line.strip()
+            if not stripped:
+                continue
+            if ":" not in stripped:
+                # Topology section ("Topology:" and the tree) ends the device blocks
+                current = None
+                continue
+            key, value = (part.strip() for part in stripped.split(":", 1))
+            if key in fields:
+                current[fields[key]] = value.strip("'")
+            elif key == "Topology":
+                current = None
+        return devices
 
     @staticmethod
     def resolve_target(action: CecAction, target: int | None) -> int | None:
