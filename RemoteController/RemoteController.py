@@ -35,6 +35,11 @@ from CecManager.CecManager import CecManager, CecError
 LONG_PRESS_S = 0.7
 LONG_SUFFIX = "@long"
 
+# Network commands: devices on WLAN (e.g. the Denon) are sometimes briefly unreachable
+NETWORK_ATTEMPTS = 3
+NETWORK_TIMEOUT_S = 4.0
+NETWORK_RETRY_DELAY_S = 2.0
+
 class RemoteController:
 
     status: StatusReport = StatusReport()
@@ -282,63 +287,37 @@ class RemoteController:
             raise HTTPException(status_code=500, detail="Command doesn't include executable action")
 
     async def send_network_command(self, command: Command):
-        try:
-            match command.method:
-                case NetworkRequestType.GET:
-                    async with httpx.AsyncClient(headers=command.headers) as client:
-                        resp = await client.get(command.host)
-                        self.logger.debug(f"Sent network command and received {resp.status_code}: {resp.content}")
-                        return {
-                            "status": resp.status_code,
-                            "response": resp.content
-                        }
-                case NetworkRequestType.POST:
-                    async with httpx.AsyncClient(headers=command.headers) as client:
-                        resp = await client.post(command.host, content=command.body)
-                        self.logger.debug(f"Sent network command and received {resp.status_code}: {resp.content}")
-                        return {
-                            "status": resp.status_code,
-                            "response": resp.content
-                        }
-                case NetworkRequestType.DELETE:
-                    async with httpx.AsyncClient(headers=command.headers) as client:
-                        resp = await client.delete(command.host)
-                        self.logger.debug(f"Sent network command and received {resp.status_code}: {resp.content}")
-                        return {
-                            "status": resp.status_code,
-                            "response": resp.content
-                        }
-                case NetworkRequestType.HEAD:
-                    async with httpx.AsyncClient(headers=command.headers) as client:
-                        resp = await client.head(command.host)
-                        self.logger.debug(f"Sent network command and received {resp.status_code}: {resp.content}")
-                        return {
-                            "status": resp.status_code,
-                            "response": resp.content
-                        }
-                case NetworkRequestType.PATCH:
-                    async with httpx.AsyncClient(headers=command.headers) as client:
-                        resp = await client.patch(command.host, content=command.body)
-                        self.logger.debug(f"Sent network command and received {resp.status_code}: {resp.content}")
-                        return {
-                            "status": resp.status_code,
-                            "response": resp.content
-                        }
-                case NetworkRequestType.PUT:
-                    async with httpx.AsyncClient(headers=command.headers) as client:
-                        resp = await client.put(command.host, content=command.body)
-                        self.logger.debug(f"Sent network command and received {resp.status_code}: {resp.content}")
-                        return {
-                            "status": resp.status_code,
-                            "response": resp.content
-                        }
-                case None:
-                    raise HTTPException(status_code=500, detail="Command doesn't include executable action")
+        """
+        Sends an HTTP request. Connection problems (device briefly unreachable, e.g. on WLAN) are retried
+        NETWORK_ATTEMPTS times; an HTTP answer of any status counts as delivered and is not retried.
+        """
+        if command.method is None:
+            raise HTTPException(status_code=500, detail="Command doesn't include executable action")
+        method = command.method.value if hasattr(command.method, "value") else str(command.method)
+        with_body = method.upper() in ("POST", "PATCH", "PUT")
 
-        except httpx.ReadTimeout:
+        last_error = None
+        for attempt in range(1, NETWORK_ATTEMPTS + 1):
+            try:
+                async with httpx.AsyncClient(headers=command.headers, timeout=NETWORK_TIMEOUT_S) as client:
+                    resp = await client.request(method.upper(), command.host,
+                                                content=command.body if with_body else None)
+                self.logger.debug(f"Sent network command {command.name} and received {resp.status_code}: {resp.content}")
+                return {
+                    "status": resp.status_code,
+                    "response": resp.content
+                }
+            except httpx.TransportError as e:
+                last_error = e
+                self.logger.warning(f"Network command {command.name} failed (attempt {attempt}/{NETWORK_ATTEMPTS}): "
+                                    f"{type(e).__name__} {e}")
+                if attempt < NETWORK_ATTEMPTS:
+                    await asyncio.sleep(NETWORK_RETRY_DELAY_S)
+
+        self.logger.error(f"Network command {command.name} not delivered: {type(last_error).__name__} {last_error}")
+        if isinstance(last_error, httpx.TimeoutException):
             return "Encountered a timeout"
-        except httpx.ConnectError:
-            return "All connection attempts failed"
+        return "All connection attempts failed"
 
     async def send_cec_command(self, command: Command, press_without_release = False):
 

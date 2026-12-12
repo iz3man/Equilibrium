@@ -20,6 +20,8 @@ SCAN_TIMEOUT_S = 30
 NOT_SENT_RETRIES = 5
 NOT_SENT_DELAY_S = 1.0
 
+PRESS_GAP_S = 0.1
+
 DEFAULT_TARGETS = {
     CecAction.VOLUME_UP: CEC_AUDIO_SYSTEM,
     CecAction.VOLUME_DOWN: CEC_AUDIO_SYSTEM,
@@ -28,6 +30,13 @@ DEFAULT_TARGETS = {
     CecAction.POWER_ON: CEC_TV,
     CecAction.STANDBY: CEC_BROADCAST,
     CecAction.SYSTEM_AUDIO_ON: CEC_AUDIO_SYSTEM,
+    CecAction.SELECT_AV_INPUT: CEC_AUDIO_SYSTEM,
+    CecAction.SELECT_AUDIO_INPUT: CEC_AUDIO_SYSTEM,
+}
+
+INPUT_FUNCTIONS = {
+    CecAction.SELECT_AV_INPUT: ("select-av-input-function", "ui-function-select-av-input"),
+    CecAction.SELECT_AUDIO_INPUT: ("select-audio-input-function", "ui-function-select-audio-input"),
 }
 
 UI_COMMANDS = {
@@ -222,6 +231,19 @@ class CecManager:
                     ["--to", str(target), "--user-control-pressed", "ui-cmd=power-on-function"],
                     ["--to", str(target), "--user-control-released"],
                 ]
+            case CecAction.SELECT_AV_INPUT | CecAction.SELECT_AUDIO_INPUT:
+                try:
+                    number = int(str(param).strip(), 0)
+                except (TypeError, ValueError):
+                    raise ValueError(f"{action.value} needs cec_param (input number 0-255)")
+                if not 0 <= number <= 255:
+                    raise ValueError(f"{action.value}: input number must be 0-255, got {number}")
+                ui_cmd, operand = INPUT_FUNCTIONS[action]
+                return [
+                    ["--to", str(target), "--user-control-pressed",
+                     f"ui-cmd={ui_cmd},has-opt-arg=1,{operand}={number}"],
+                    ["--to", str(target), "--user-control-released"],
+                ]
             case CecAction.STANDBY:
                 return [["--to", str(target), "--standby"]]
             case CecAction.SYSTEM_AUDIO_ON:
@@ -261,7 +283,10 @@ class CecManager:
             self.repeat_task = asyncio.create_task(self._repeat(pressed))
             return
 
-        for msg in messages:
+        for index, msg in enumerate(messages):
+            if index:
+                # Short gap between pressed and released, like a real key press
+                await asyncio.sleep(PRESS_GAP_S)
             await self._send(msg)
 
     async def _repeat(self, pressed: list[str]):

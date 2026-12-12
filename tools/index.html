@@ -393,6 +393,8 @@ const actionHelp = {
   system_audio_on: "AVR einschalten und TV-Ton übernehmen. Parameter optional: HDMI-Adresse, Standard 0.0.0.0.",
   user_control: "Eine Fernbedienungstaste an das Zielgerät, z. B. Navigation an Kodi. Wiederholt sich beim Halten.",
   set_stream_path: "Schaltet TV und AVR auf das Gerät mit dieser HDMI-Adresse um (Parameter, z. B. 3.3.0.0).",
+  select_av_input: "Eingang am AVR direkt wählen (Parameter = Nummer). Denon X1300W: 1 CBL/SAT, 2 DVD, 3 Media Player, 4 Blu-ray, 5 Game, 6 AUX. Tuner und Netzwerk-Quellen gehen so nicht.",
+  select_audio_input: "Audio-Eingang am AVR wählen (Parameter = Nummer, Bedeutung herstellerabhängig). Beim Denon X1300W ohne Wirkung.",
   raw: "Beliebige cec-ctl-Argumente als Parameter, z. B. --to 5 --give-audio-status",
 };
 function renderTargets() {
@@ -406,7 +408,7 @@ function renderTargets() {
 function updateCecForm() {
   const a = $("#c-action").value;
   $("#c-ui-wrap").style.display = a === "user_control" ? "" : "none";
-  $("#c-param-wrap").style.display = ["set_stream_path", "raw", "system_audio_on"].includes(a) ? "" : "none";
+  $("#c-param-wrap").style.display = ["set_stream_path", "raw", "system_audio_on", "select_av_input", "select_audio_input"].includes(a) ? "" : "none";
   $("#c-help").textContent = actionHelp[a] ?? "";
   if (a === "set_stream_path" && !$("#c-param").value) {
     const t = cecDevices.find(d => String(d.logical_address) === $("#c-target").value);
@@ -417,7 +419,7 @@ function cecPayload() {
   const a = $("#c-action").value, t = $("#c-target").value;
   const p = { cec_action: a, cec_target: t === "" ? null : Number(t), cec_param: null };
   if (a === "user_control") p.cec_param = $("#c-ui").value;
-  else if (["set_stream_path", "raw", "system_audio_on"].includes(a)) p.cec_param = $("#c-param").value.trim() || null;
+  else if (["set_stream_path", "raw", "system_audio_on", "select_av_input", "select_audio_input"].includes(a)) p.cec_param = $("#c-param").value.trim() || null;
   if (a === "set_stream_path") p.cec_target = null;
   return p;
 }

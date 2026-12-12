@@ -29,6 +29,13 @@ class CecAction(str, Enum):
     # Repeats while held, like the volume actions. Default target 5.
     USER_CONTROL = "user_control"
 
+    # Input selection on the AVR via User Control "select-av-input-function" / "select-audio-input-function"
+    # (cec_param = input number 0-255, default target 5). The numbers are vendor-defined.
+    # Denon AVR-X1300W, A/V input: 1 CBL/SAT, 2 DVD, 3 Media Player, 4 Blu-ray, 5 Game, 6 AUX (HDMI inputs only;
+    # the tuner and network sources can't be selected this way). Audio input had no effect there.
+    SELECT_AV_INPUT = "select_av_input"
+    SELECT_AUDIO_INPUT = "select_audio_input"
+
     # <Set Stream Path> broadcast (cec_param = physical address, e.g. "1.1.0.0").
     # Asks the device at that address to become the active source; TV and AVR switch to it.
     SET_STREAM_PATH = "set_stream_path"

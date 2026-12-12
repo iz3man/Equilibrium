@@ -47,7 +47,16 @@ Existing databases need the migration: `alembic upgrade head`.
 | `system_audio_on` | System Audio Mode Request: AVR on, playing the TV's audio | 5 | physical address, default `0.0.0.0` |
 | `user_control` | any User Control code, repeats while held | 5 | ui-cmd name or code, e.g. `select-media-function` or `0x68` |
 | `set_stream_path` | Set Stream Path broadcast: TV/AVR switch to the device at that address | 15 | physical address, e.g. `1.1.0.0` |
+| `select_av_input` | User Control Select A/V Input Function with input number | 5 | input number 0–255 |
+| `select_audio_input` | User Control Select Audio Input Function with input number | 5 | input number 0–255 |
 | `raw` | any cec-ctl arguments | – | e.g. `--to 5 --give-audio-status` |
+
+The input numbers of `select_av_input` are vendor-defined. Tested on a Denon AVR-X1300W: 1 CBL/SAT, 2 DVD,
+3 Media Player, 4 Blu-ray, 5 Game, 6 AUX, 7 and higher no reaction. Only HDMI inputs can be reached; the tuner,
+network sources and powering the AVR off alone need the AVR's network control (command type `network`, e.g.
+`http://<avr>/goform/formiPhoneAppDirect.xml?SITUNER`, `?PWON`, `?PWSTANDBY`). `select_audio_input` had no effect.
+
+Network commands retry connection errors and timeouts 3 times, 2 s apart, with a 4 s timeout per attempt.
 
 Example:
 

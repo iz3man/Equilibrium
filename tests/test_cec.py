@@ -154,3 +154,29 @@ def test_ui_commands_cover_used_names():
     for name in ("volume-up", "volume-down", "mute", "power-on-function", "select", "back",
                  "f2-red", "number-0-or-number-10", "media-context-sensitive-menu"):
         assert name in UI_COMMANDS
+
+
+def test_select_av_input_args():
+    assert CecManager.build_args(CecAction.SELECT_AV_INPUT, None, "3") == [
+        ["--to", "5", "--user-control-pressed",
+         "ui-cmd=select-av-input-function,has-opt-arg=1,ui-function-select-av-input=3"],
+        ["--to", "5", "--user-control-released"]]
+    assert CecManager.build_args(CecAction.SELECT_AUDIO_INPUT, 5, "0x02")[0][-1] == \
+        "ui-cmd=select-audio-input-function,has-opt-arg=1,ui-function-select-audio-input=2"
+
+
+@pytest.mark.parametrize("param", [None, "", "abc", "256", "-1"])
+def test_select_av_input_invalid(param):
+    with pytest.raises(ValueError):
+        CecManager.build_args(CecAction.SELECT_AV_INPUT, None, param)
+
+
+def test_select_av_input_is_not_repeated(log):
+    async def run():
+        m = mgr()
+        await m.send(CecAction.SELECT_AV_INPUT, None, "5", press_without_release=True)
+        await asyncio.sleep(1.0)
+        await m.release()
+    asyncio.run(run())
+    sent = lines(log)
+    assert len(sent) == 2 and "ui-function-select-av-input=5" in sent[0] and sent[1].endswith("--user-control-released")
