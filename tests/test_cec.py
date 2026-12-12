@@ -97,11 +97,15 @@ def test_mute_is_not_repeated(log):
                           "-d /dev/cec0 -s --to 5 --user-control-released"]
 
 
-@pytest.mark.parametrize("mode,msg", [("nack", "Not Acknowledged"), ("nophys", "not sent")])
-def test_transmit_failures_raise(log, monkeypatch, mode, msg):
+@pytest.mark.parametrize("mode,msg,attempts", [("nack", "Not Acknowledged", 1), ("nophys", "not sent", 6)])
+def test_transmit_failures_raise(log, monkeypatch, mode, msg, attempts):
+    import CecManager.CecManager as cm
+    monkeypatch.setattr(cm, "NOT_SENT_DELAY_S", 0.01)
     monkeypatch.setenv("FAKE_CEC_MODE", mode)
     with pytest.raises(CecError, match=msg):
         asyncio.run(mgr().send(CecAction.STANDBY, 0))
+    # "not sent" (no physical address yet) is retried, a NACK is not
+    assert len(lines(log)) == attempts
 
 
 def test_setup_warns_on_invalid_physical_address(log, monkeypatch, caplog):

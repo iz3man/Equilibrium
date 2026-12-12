@@ -39,9 +39,17 @@ def client(tmp_path, monkeypatch):
     (tmp_path / "tools" / "index.html").write_text("<html></html>")
     monkeypatch.setenv("FAKE_CEC_LOG", str(tmp_path / "cec.log"))
 
-    import DbManager.DbManager as db
+    import importlib
+    db = importlib.import_module("DbManager.DbManager")
+    command_module = importlib.import_module("Api.models.Command")
+    rc_module = importlib.import_module("RemoteController.RemoteController")
     from sqlmodel import create_engine
-    monkeypatch.setattr(db, "engine", create_engine(f"sqlite:///{tmp_path}/test.db", connect_args={"check_same_thread": False}))
+    engine = create_engine(f"sqlite:///{tmp_path}/test.db", connect_args={"check_same_thread": False})
+    for module in (db, command_module, rc_module):
+        monkeypatch.setattr(module, "engine", engine)
+    # The controller keeps its status in a class attribute; start every test without an active scene
+    from Api.models.Status import StatusReport
+    monkeypatch.setattr(rc_module.RemoteController, "status", StatusReport())
 
     from fastapi.testclient import TestClient
     from Api.app import app_generator
@@ -134,3 +142,22 @@ def test_activity_long_press(client):
     press_release("TV", 1.2)     # long  -> 3 (fires after 0.7 s, release does nothing more)
     press_release("Music", 1.2)  # no long scene -> immediately 4
     assert started == [2, 3, 4]
+
+
+def test_running_scene_is_not_restarted(client):
+    cid = _command(client)
+    mid = client.post("/macros/", json={"name": "m", "command_ids": [cid], "delays": []}).json()["id"]
+    sid = client.post("/scenes/", json={"name": "Kodi", "start_macro_id": mid, "stop_macro_id": mid}).json()["id"]
+    controller = _controller(client)
+    stops = []
+    original_stop = controller.stop_current_scene
+
+    async def counting_stop(*a, **k):
+        stops.append(1)
+        return await original_stop(*a, **k)
+
+    controller.stop_current_scene = counting_stop
+    assert client.post(f"/scenes/{sid}/start").status_code == 200
+    assert client.post(f"/scenes/{sid}/start").status_code == 200   # second press: ignored
+    assert stops == []
+    assert controller.status.current_scene.id == sid

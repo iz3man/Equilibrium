@@ -17,6 +17,8 @@ REPEAT_INTERVAL_S = 0.4
 
 COMMAND_TIMEOUT_S = 5
 SCAN_TIMEOUT_S = 30
+NOT_SENT_RETRIES = 5
+NOT_SENT_DELAY_S = 1.0
 
 DEFAULT_TARGETS = {
     CecAction.VOLUME_UP: CEC_AUDIO_SYSTEM,
@@ -133,8 +135,17 @@ class CecManager:
         return None
 
     async def _send(self, args: list[str]) -> str:
-        # -s skips the adapter info dump that cec-ctl prints by default
-        return await self._run(["-s", *args])
+        # -s skips the adapter info dump that cec-ctl prints by default.
+        # Right after the sink (AVR/TV) changes power state, the adapter can be without a physical address for
+        # a moment (hotplug) and messages are not sent at all; wait for it to come back before giving up.
+        for attempt in range(NOT_SENT_RETRIES + 1):
+            try:
+                return await self._run(["-s", *args])
+            except CecError as e:
+                if not str(e).startswith("not sent") or attempt == NOT_SENT_RETRIES:
+                    raise
+                self.logger.warning(f"CEC message not sent (no address yet), retrying in {NOT_SENT_DELAY_S} s")
+                await asyncio.sleep(NOT_SENT_DELAY_S)
 
     async def scan_bus(self) -> list[dict]:
         """

@@ -382,6 +382,14 @@ class RemoteController:
 
     async def start_scene(self, scene_id: int):
 
+        # Pressing the activity button again (or a duplicate RF report) must not restart the running scene:
+        # a restart runs the whole end sequence (incl. its waits) and then the start sequence again
+        current = self.status.current_scene
+        if (current is not None and current.id == scene_id
+                and self.status.scene_status in (SceneStatus.STARTING, SceneStatus.ACTIVE)):
+            self.logger.info(f"Scene {current.name} is already {self.status.scene_status.value}, ignoring start")
+            return
+
         with Session(engine) as session:
             scene_db = session.get(Scene, scene_id)
 
@@ -474,8 +482,12 @@ class RemoteController:
         if skip_power_down_for is None:
             skip_power_down_for = set()
 
-        if not self.status.current_scene.id:
+        if self.status.current_scene is None or not self.status.current_scene.id:
             raise HTTPException(status_code=404, detail="No scene active")
+
+        if self.status.scene_status == SceneStatus.STOPPING:
+            self.logger.info(f"Scene {self.status.current_scene.name} is already stopping, ignoring stop")
+            return
 
         with Session(engine) as session:
             scene_db = session.get(Scene, self.status.current_scene.id)

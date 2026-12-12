@@ -106,6 +106,7 @@
   </div>
   <div class="panel">
     <div class="row"><h2 style="margin:0;flex:1">Ende</h2><button class="btn" data-add="stop">+ Schritt</button></div>
+    <p class="hint">Equilibrium führt beim Beenden nur Befehle mit der Tastenart <span class="key">power_off</span> oder <span class="key">power_toggle</span> aus; andere Schritte (und ihre Wartezeit) werden übersprungen.</p>
     <table><thead><tr><th style="width:40px">#</th><th>Befehl</th><th style="width:170px">danach warten (s)</th><th style="width:150px"></th></tr></thead><tbody id="steps-stop"></tbody></table>
   </div>
   <div class="row"><button class="btn primary" id="sc-save">Szene speichern</button></div>
@@ -344,7 +345,10 @@ $("#sc-save").onclick = async () => {
                    device_ids: (editScene?.devices ?? []).map(d => d.id) };
     const saved = editScene ? await api("PATCH", `/scenes/${editScene.id}`, body) : await api("POST", "/scenes/", body);
     await loadScenes(); await renderSceneList(saved.id); renderActivities();
-    toast(`Szene „${name}“ gespeichert`);
+    const skipped = stop.command_ids.map(id => commands.find(c => c.id === id))
+      .filter(c => c && !["power_off", "power_toggle"].includes(c.button)).map(c => c.name);
+    if (skipped.length) toast(`Gespeichert. Achtung, beim Beenden übersprungen (Tastenart nicht power_off): ${skipped.join(", ")}`, true);
+    else toast(`Szene „${name}“ gespeichert`);
   } catch (e) { toast(e.message, true); }
 };
 $("#sc-start").onclick = async () => {
