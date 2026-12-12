@@ -361,6 +361,12 @@ class RemoteController:
                 self.ha_manager.increase_brightness()
             case IntegrationAction.BRIGHTNESS_DOWN:
                 self.ha_manager.decrease_brightness()
+            case IntegrationAction.TURN_ON:
+                self.ha_manager.turn_on(command.integration_entity)
+            case IntegrationAction.TURN_OFF:
+                self.ha_manager.turn_off(command.integration_entity)
+            case IntegrationAction.TOGGLE:
+                self.ha_manager.toggle(command.integration_entity)
 
     async def start_scene(self, scene_id: int):
 

@@ -30,6 +30,9 @@ def create_command(command: CommandBase, session: SessionDep) -> CommandWithRela
         raise HTTPException(status_code=400, detail="Integration commands require an integration action.")
     elif db_command.integration_action == IntegrationAction.TOGGLE_LIGHT and not db_command.integration_entity:
         raise HTTPException(status_code=400, detail="A toggle_light command requires an entity.")
+    elif (db_command.integration_action in (IntegrationAction.TURN_ON, IntegrationAction.TURN_OFF, IntegrationAction.TOGGLE)
+          and not db_command.integration_entity):
+        raise HTTPException(status_code=400, detail=f"A {db_command.integration_action.value} command requires an entity.")
     elif db_command.type == CommandType.CEC:
         if not db_command.cec_action:
             raise HTTPException(status_code=400, detail="CEC commands require a cec_action.")
