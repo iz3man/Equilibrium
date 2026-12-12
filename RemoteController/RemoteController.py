@@ -75,6 +75,8 @@ class RemoteController:
         self.ir_manager = IrManager()
 
         self.queue = AsyncQueueManager()
+        # Filled by load_key_map; without a keymap commands sent via the API are cached on first use
+        self.cached_commands = {}
 
         # HDMI-CEC is optional: without a working adapter, CEC commands log an error instead of crashing
         cec_config = cec_config or {}
@@ -108,6 +110,8 @@ class RemoteController:
         self.is_dev = True
 
         self.queue = AsyncQueueManager()
+        # Filled by load_key_map; without a keymap commands sent via the API are cached on first use
+        self.cached_commands = {}
 
         if ha_url is not None and ha_token is not None:
             self.ha_manager = HaManager(ha_url, ha_token)
@@ -512,7 +516,7 @@ class RemoteController:
                     if command_db:
                         self.cached_commands[command_id] = command_db
 
-        if not self.is_dev:
+        if not self.is_dev and self.rf_manager is not None:
             self.rf_manager.set_callback(self.handle_button_press)
             self.rf_manager.set_release_callback(self.handle_button_release)
         self.logger.debug(f"Loaded keymap {keymap_name}")
