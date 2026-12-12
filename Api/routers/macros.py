@@ -89,7 +89,9 @@ def update_macro(macro_id: int, macro: MacroPost, session: SessionDep) -> MacroW
         if not command_db:
             raise HTTPException(status_code=404, detail=f"Command {command_id} not found")
         macro_db.commands.append(command_db)
-        device_ids.append(command_db.device_id)
+        # Commands without a device (e.g. CEC or Home Assistant commands) have device_id None
+        if command_db.device_id is not None:
+            device_ids.append(command_db.device_id)
 
     macro_db.scenes = []
 
