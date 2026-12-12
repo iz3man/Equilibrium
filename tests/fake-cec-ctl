@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Stand-in for cec-ctl: logs its argv and prints output in cec-ctl's format (v4l-utils cec-ctl.cpp).
+FAKE_CEC_MODE: ok (default) | nack | nophys"""
+import os
+import sys
+
+args = sys.argv[1:]
+with open(os.environ["FAKE_CEC_LOG"], "a") as f:
+    f.write(" ".join(args) + "\n")
+
+mode = os.environ.get("FAKE_CEC_MODE", "ok")
+pa = "f.f.f.f" if mode == "nophys" else "1.4.0.0"
+
+if "-s" not in args:
+    print("Driver Info:\n\tDriver Name                : vc4_hdmi\n\tCapabilities               : 0x0000010e")
+    print("\t\tLogical Addresses\n\t\tTransmit\n\t\tPassthrough")
+    print(f"\tPhysical Address           : {pa}\n\tLogical Address Mask       : 0x0010")
+
+if "--to" in args:
+    to = args[args.index("--to") + 1]
+    print(f"\nTransmit from Playback Device 1 to Audio System (4 to {to}):")
+    print("CEC_MSG_SOMETHING (0x44):")
+    if mode == "nophys":
+        sys.exit(0)  # failed ioctl: cec-ctl prints no Sequence line and still exits 0
+    print("\tSequence: 7 Tx Timestamp: 123.456s")
+    if mode == "nack":
+        print("\tTx, Not Acknowledged (4), Max Retries")

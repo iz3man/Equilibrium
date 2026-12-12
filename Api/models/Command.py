@@ -4,6 +4,7 @@ from sqlalchemy import Column, JSON, event
 from sqlmodel import SQLModel, Field, Relationship, Session
 
 from Api import logger
+from Api.models.CecAction import CecAction
 from Api.models.CommandGroupType import CommandGroupType
 from Api.models.CommandType import CommandType
 from Api.models.IntegrationAction import IntegrationAction
@@ -30,6 +31,9 @@ class CommandBase(SQLModel):
     bt_media_action: str | None = Field(default=None)
     integration_action: IntegrationAction | None = Field(default=None)
     integration_entity: str | None = Field(default=None)
+    cec_action: CecAction | None = Field(default=None)
+    cec_target: int | None = Field(default=None, ge=0, le=15)
+    cec_param: str | None = Field(default=None)
 
 class Command(CommandBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
@@ -46,6 +50,9 @@ class Command(CommandBase, table=True):
     macros: list["Macro"] = Relationship(back_populates="commands", link_model=CommandMacroLink)
     integration_action: IntegrationAction | None = Field(default=None)
     integration_entity: str | None = Field(default=None)
+    cec_action: CecAction | None = Field(default=None)
+    cec_target: int | None = Field(default=None)
+    cec_param: str | None = Field(default=None)
 
     # Needed for Column(JSON)
     class Config:

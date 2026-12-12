@@ -1,0 +1,112 @@
+import asyncio
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from Api.models.CecAction import CecAction  # noqa: E402
+from CecManager.CecManager import CecManager, CecError, REPEAT_INTERVAL_S  # noqa: E402
+
+FAKE = str(Path(__file__).parent / "fake-cec-ctl")
+
+
+@pytest.fixture
+def log(tmp_path, monkeypatch):
+    p = tmp_path / "log"
+    p.touch()
+    monkeypatch.setenv("FAKE_CEC_LOG", str(p))
+    monkeypatch.delenv("FAKE_CEC_MODE", raising=False)
+    return p
+
+
+def lines(p):
+    return [l for l in p.read_text().splitlines() if l]
+
+
+def mgr():
+    return CecManager(device="/dev/cec0", cec_ctl=FAKE)
+
+
+def test_build_args_defaults():
+    assert CecManager.build_args(CecAction.VOLUME_UP, None, None) == [
+        ["--to", "5", "--user-control-pressed", "ui-cmd=volume-up"], ["--to", "5", "--user-control-released"]]
+    assert CecManager.build_args(CecAction.POWER_ON, None, None) == [["--to", "0", "--image-view-on"]]
+    assert CecManager.build_args(CecAction.POWER_ON, 5, None)[0][-1] == "ui-cmd=power-on-function"
+    assert CecManager.build_args(CecAction.STANDBY, None, None) == [["--to", "15", "--standby"]]
+    assert CecManager.build_args(CecAction.SET_STREAM_PATH, None, "1.1.0.0") == [
+        ["--to", "15", "--set-stream-path", "phys-addr=1.1.0.0"]]
+    assert CecManager.build_args(CecAction.RAW, None, "--to 5 --give-audio-status") == [
+        ["--to", "5", "--give-audio-status"]]
+
+
+@pytest.mark.parametrize("action,target,param", [
+    (CecAction.USER_CONTROL, None, None),
+    (CecAction.SET_STREAM_PATH, None, None),
+    (CecAction.RAW, None, None),
+    (CecAction.RAW, None, "-d /dev/cec1 --to 0 --standby"),
+    (CecAction.VOLUME_UP, 16, None),
+])
+def test_build_args_invalid(action, target, param):
+    with pytest.raises(ValueError):
+        CecManager.build_args(action, target, param)
+
+
+def test_setup_reads_physical_address(log):
+    m = mgr()
+    assert asyncio.run(m.setup())
+    assert m.physical_address == "1.4.0.0"
+    assert lines(log)[0] == "-d /dev/cec0 --playback -o Equilibrium"
+
+
+def test_setup_without_cec_ctl():
+    assert not asyncio.run(CecManager(cec_ctl="does-not-exist-cec-ctl").setup())
+
+
+def test_tap_sends_press_and_release(log):
+    asyncio.run(mgr().send(CecAction.VOLUME_DOWN))
+    assert lines(log) == ["-d /dev/cec0 -s --to 5 --user-control-pressed ui-cmd=volume-down",
+                          "-d /dev/cec0 -s --to 5 --user-control-released"]
+
+
+def test_hold_repeats_until_release(log):
+    async def run():
+        m = mgr()
+        await m.send(CecAction.VOLUME_UP, press_without_release=True)
+        await asyncio.sleep(REPEAT_INTERVAL_S * 2.5)
+        await m.release()
+        await m.release()  # second release is a no-op
+    asyncio.run(run())
+    sent = lines(log)
+    presses = [l for l in sent if "pressed" in l]
+    assert len(presses) == 3, sent  # initial + 2 repeats
+    assert sent[-1].endswith("--user-control-released")
+    assert sum("released" in l for l in sent) == 1
+
+
+def test_mute_is_not_repeated(log):
+    async def run():
+        m = mgr()
+        await m.send(CecAction.MUTE, press_without_release=True)
+        await asyncio.sleep(REPEAT_INTERVAL_S * 1.5)
+        await m.release()
+    asyncio.run(run())
+    assert lines(log) == ["-d /dev/cec0 -s --to 5 --user-control-pressed ui-cmd=mute",
+                          "-d /dev/cec0 -s --to 5 --user-control-released"]
+
+
+@pytest.mark.parametrize("mode,msg", [("nack", "Not Acknowledged"), ("nophys", "not sent")])
+def test_transmit_failures_raise(log, monkeypatch, mode, msg):
+    monkeypatch.setenv("FAKE_CEC_MODE", mode)
+    with pytest.raises(CecError, match=msg):
+        asyncio.run(mgr().send(CecAction.STANDBY, 0))
+
+
+def test_setup_warns_on_invalid_physical_address(log, monkeypatch, caplog):
+    monkeypatch.setenv("FAKE_CEC_MODE", "nophys")
+    m = mgr()
+    assert asyncio.run(m.setup())
+    assert m.physical_address == "f.f.f.f"
+    assert "no valid physical address" in caplog.text

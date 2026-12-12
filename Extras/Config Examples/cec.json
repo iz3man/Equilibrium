@@ -1,0 +1,6 @@
+{
+  "enabled": true,
+  "device": "/dev/cec0",
+  "osd_name": "Equilibrium",
+  "device_type": "playback"
+}

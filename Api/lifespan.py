@@ -47,7 +47,18 @@ async def lifespan(_: FastAPI):
             "Couldn't get credentials from \"ha_credentials.json\". Make sure you have both \"url\" and \"token\" set."
         )
 
-    controller = await RemoteController.create(rf_addresses=addresses, ha_url=ha_url, ha_token=ha_token)
+    cec_config: dict | None = None
+
+    try:
+        with open("config/cec.json", "r") as file:
+            cec_config = json.loads(file.read())
+    except FileNotFoundError:
+        logger.info("File \"cec.json\" was not found in config folder. Using CEC defaults (/dev/cec0)...")
+    except json.JSONDecodeError as e:
+        logger.error(f"Couldn't parse \"cec.json\": {e}. Using CEC defaults...")
+
+    controller = await RemoteController.create(rf_addresses=addresses, ha_url=ha_url, ha_token=ha_token,
+                                               cec_config=cec_config)
     logger.info("Controller initialized")
 
     zeroconf = ZeroconfManager()

@@ -29,6 +29,7 @@ from IrManager.IrManager import IrManager
 from RemoteController.AsyncQueueManager import AsyncQueueManager
 from RfManager.RfManager import RfManager
 from HaManager.HaManager import HaManager
+from CecManager.CecManager import CecManager, CecError
 
 class RemoteController:
 
@@ -43,6 +44,7 @@ class RemoteController:
     rf_manager: RfManager
     ir_manager: IrManager
     ha_manager: HaManager|None = None
+    cec_manager: CecManager|None = None
     queue: AsyncQueueManager
 
     status_callback: AsyncJsonCallback|None = None
@@ -50,7 +52,8 @@ class RemoteController:
     cached_commands: {int:Command} = None
 
     @classmethod
-    async def create(cls, rf_addresses: list[bytes], ha_url: str|None = None, ha_token: str|None = None):
+    async def create(cls, rf_addresses: list[bytes], ha_url: str|None = None, ha_token: str|None = None,
+                     cec_config: dict|None = None):
         self = cls()
 
         self.logger = logging.getLogger(__package__)
@@ -72,6 +75,17 @@ class RemoteController:
         self.ir_manager = IrManager()
 
         self.queue = AsyncQueueManager()
+
+        # HDMI-CEC is optional: without a working adapter, CEC commands log an error instead of crashing
+        cec_config = cec_config or {}
+        if cec_config.get("enabled", True):
+            cec_manager = CecManager(
+                device=cec_config.get("device", "/dev/cec0"),
+                osd_name=cec_config.get("osd_name", "Equilibrium"),
+                device_type=cec_config.get("device_type", "playback"),
+            )
+            if await cec_manager.setup():
+                self.cec_manager = cec_manager
 
         if ha_url is not None and ha_token is not None:
             self.ha_manager = HaManager(ha_url, ha_token)
@@ -183,6 +197,8 @@ class RemoteController:
                 await self.send_script_command(command)
             case CommandType.INTEGRATION:
                 self.send_integration_command(command)
+            case CommandType.CEC:
+                await self.send_cec_command(command, press_without_release=press_without_release)
 
         # TODO: Maybe make this configurable?
         # In my usage, this was more annoying than helpful as it lead to breakage of scenes when manually
@@ -311,6 +327,24 @@ class RemoteController:
             return "Encountered a timeout"
         except httpx.ConnectError:
             return "All connection attempts failed"
+
+    async def send_cec_command(self, command: Command, press_without_release = False):
+
+        if self.is_dev:
+            return
+
+        if self.cec_manager is None:
+            self.logger.error(f"Tried to send CEC command {command.name} but CEC is not available")
+            return "CEC is not available"
+
+        try:
+            await self.cec_manager.send(command.cec_action, command.cec_target, command.cec_param,
+                                        press_without_release=press_without_release)
+        except (CecError, ValueError) as e:
+            self.logger.error(f"CEC command {command.name} failed: {e}")
+            return f"CEC command failed: {e}"
+        self.logger.debug(f"Sent CEC command {command.name}")
+        return "Command sent"
 
     async def send_script_command(self, command: Command):
         raise HTTPException(status_code=400, detail="Script commands are not implemented yet")
@@ -582,6 +616,9 @@ class RemoteController:
         self.ir_manager.stop_repeating()
         self.ble_keyboard.release_keys()
         self.ble_keyboard.release_media_keys()
+        if self.cec_manager is not None:
+            # Runs after the queued press (same queue), so a short tap is released after it was sent
+            self.queue.enqueue_task(self.cec_manager.release())
 
     def handle_button_release(self, _):
         self.queue.enqueue_sync_task(self._release_all, self)

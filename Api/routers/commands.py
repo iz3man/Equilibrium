@@ -6,6 +6,7 @@ from Api.models.Command import Command, CommandBase, CommandWithRelationships
 from Api.models.Device import Device
 from Api.models.CommandType import CommandType
 from Api.models.IntegrationAction import IntegrationAction
+from CecManager.CecManager import CecManager
 from DbManager.DbManager import SessionDep
 
 router = APIRouter(
@@ -29,6 +30,13 @@ def create_command(command: CommandBase, session: SessionDep) -> CommandWithRela
         raise HTTPException(status_code=400, detail="Integration commands require an integration action.")
     elif db_command.integration_action == IntegrationAction.TOGGLE_LIGHT and not db_command.integration_entity:
         raise HTTPException(status_code=400, detail="A toggle_light command requires an entity.")
+    elif db_command.type == CommandType.CEC:
+        if not db_command.cec_action:
+            raise HTTPException(status_code=400, detail="CEC commands require a cec_action.")
+        try:
+            CecManager.build_args(db_command.cec_action, db_command.cec_target, db_command.cec_param)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=f"Invalid CEC command: {e}")
 
     if command.device_id is not None:
         db_device = session.get(Device, command.device_id)

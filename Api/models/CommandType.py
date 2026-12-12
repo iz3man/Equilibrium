@@ -6,3 +6,4 @@ class CommandType(str, Enum):
     NETWORK = "network"
     SCRIPT = "script"
     INTEGRATION = "integration"
+    CEC = "cec"
