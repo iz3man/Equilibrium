@@ -1,6 +1,6 @@
 # Home Assistant actions
 
-Commands of `type: "integration"` call Home Assistant (configured via `config/ha.json`: url and long-lived token).
+Commands of `type: "integration"` call Home Assistant (configured via `config/ha_credentials.json`: url and long-lived token).
 
 | `integration_action` | Calls | `integration_entity` |
 |---|---|---|

@@ -500,13 +500,18 @@ class RemoteController:
 
     def load_key_map(self, keymap_name: str = "default"):
 
-        with open("config/keymap_scenes.json", "r") as file:
-            keymap_scene_data = file.read()
-            self.keymap_scene = json.loads(keymap_scene_data)
+        # A missing keymap must not abort scene start/stop: the scene's macros still have to run
+        try:
+            with open("config/keymap_scenes.json", "r") as file:
+                keymap_scene_data = file.read()
+                self.keymap_scene = json.loads(keymap_scene_data)
 
-        with open(f"config/keymap_{keymap_name}.json") as file:
-            keymap_data = file.read()
-            self.keymap = json.loads(keymap_data)
+            with open(f"config/keymap_{keymap_name}.json") as file:
+                keymap_data = file.read()
+                self.keymap = json.loads(keymap_data)
+        except FileNotFoundError as e:
+            self.logger.warning(f"Keymap \"{keymap_name}\" not loaded: {e}. Keeping the previous keymap.")
+            return
 
         self.cached_commands = {}
         for command_id in self.keymap.values():
