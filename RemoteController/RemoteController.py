@@ -31,6 +31,10 @@ from RfManager.RfManager import RfManager
 from HaManager.HaManager import HaManager
 from CecManager.CecManager import CecManager, CecError
 
+# Activity buttons with a second scene (keymap_scenes.json key "<button>@long") start it when held this long
+LONG_PRESS_S = 0.7
+LONG_SUFFIX = "@long"
+
 class RemoteController:
 
     status: StatusReport = StatusReport()
@@ -47,6 +51,8 @@ class RemoteController:
     cec_manager: CecManager|None = None
     active_keymap_name: str|None = None
     _learn: tuple|None = None
+    # (button, short scene id, timer handle) while an activity button with a long-press scene is held
+    _pending_activity: tuple|None = None
     queue: AsyncQueueManager
 
     status_callback: AsyncJsonCallback|None = None
@@ -651,6 +657,11 @@ class RemoteController:
             return
 
         scene_id = self.keymap_scene.get(button)
+        long_scene_id = self.keymap_scene.get(button + LONG_SUFFIX)
+        if long_scene_id:
+            # Short or long press is only known on release or after LONG_PRESS_S
+            self.queue.loop.call_soon_threadsafe(self._arm_long_press, button, scene_id, long_scene_id)
+            return
         if scene_id:
             self.queue.enqueue_task(self.start_scene(scene_id))
             return
@@ -667,7 +678,34 @@ class RemoteController:
             # Runs after the queued press (same queue), so a short tap is released after it was sent
             self.queue.enqueue_task(self.cec_manager.release())
 
+    def _arm_long_press(self, button: str, scene_id: int | None, long_scene_id: int):
+        # Runs in the event loop
+        if self._pending_activity is not None:
+            return  # same button reported again while held
+
+        def fire_long():
+            self._pending_activity = None
+            self.logger.debug(f"{button} held: starting long-press scene {long_scene_id}")
+            self.queue.enqueue_task(self.start_scene(long_scene_id))
+
+        handle = self.queue.loop.call_later(LONG_PRESS_S, fire_long)
+        self._pending_activity = (button, scene_id, handle)
+
+    def _resolve_short_press(self):
+        # Runs in the event loop, on release
+        pending = self._pending_activity
+        if pending is None:
+            return
+        self._pending_activity = None
+        button, scene_id, handle = pending
+        handle.cancel()
+        if scene_id:
+            self.logger.debug(f"{button} short press: starting scene {scene_id}")
+            self.queue.enqueue_task(self.start_scene(scene_id))
+
     def handle_button_release(self, _):
+        # Called from the RF listener thread
+        self.queue.loop.call_soon_threadsafe(self._resolve_short_press)
         self.queue.enqueue_sync_task(self._release_all, self)
 
     async def update_device_status(self, device_id: int, new_power_state: bool | None = None, new_input: int | None = None, toggle_power: bool | None = None):

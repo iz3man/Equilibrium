@@ -48,10 +48,11 @@
 <body>
 <header>
   <h1>Equilibrium – Einrichtung</h1>
-  <p>Companion-Tasten belegen, Aktivitätstasten zuweisen und CEC-Befehle anlegen.</p>
+  <p>Szenen zusammenstellen, Companion-Tasten belegen und CEC-Befehle anlegen.</p>
 </header>
 <nav>
   <button data-tab="keys" class="active">Tastenbelegung</button>
+  <button data-tab="scenes">Szenen</button>
   <button data-tab="activities">Aktivitätstasten</button>
   <button data-tab="cec">CEC-Befehle</button>
 </nav>
@@ -66,7 +67,7 @@
       <button class="btn" id="km-load">Laden</button>
       <span id="km-active" class="hint"></span>
     </div>
-    <p class="hint">Eine Belegung gilt, solange die Szene läuft, die sie verwendet (Spalte „Belegung“ bei den Szenen unten). „default“ gilt, wenn keine Szene läuft.</p>
+    <p class="hint">Eine Belegung gilt, solange die Szene läuft, die sie verwendet (einstellbar unter „Szenen“). „default“ gilt, wenn keine Szene läuft.</p>
   </div>
 
   <div class="panel">
@@ -82,20 +83,39 @@
     </table>
   </div>
 
+</section>
+
+<section id="scenes">
   <div class="panel">
-    <h2>Szenen und ihre Belegung</h2>
-    <table>
-      <thead><tr><th>Szene</th><th>Belegung</th><th style="width:110px"></th></tr></thead>
-      <tbody id="scene-rows"></tbody>
-    </table>
+    <div class="row">
+      <label>Szene<select id="sc-select"></select></label>
+      <button class="btn" id="sc-new">Neue Szene</button>
+      <span style="flex:1"></span>
+      <button class="btn" id="sc-start">Starten</button>
+      <button class="btn" id="sc-stop">Laufende Szene beenden</button>
+    </div>
+    <div class="row">
+      <label>Name<input id="sc-name" size="24"></label>
+      <label>Tastenbelegung während der Szene<select id="sc-keymap"></select></label>
+    </div>
+    <p class="hint">Beim Wechsel von einer Szene in eine andere läuft erst der Ablauf „Ende“ der alten Szene, dann „Start“ der neuen.</p>
   </div>
+  <div class="panel">
+    <div class="row"><h2 style="margin:0;flex:1">Start</h2><button class="btn" data-add="start">+ Schritt</button></div>
+    <table><thead><tr><th style="width:40px">#</th><th>Befehl</th><th style="width:170px">danach warten (s)</th><th style="width:150px"></th></tr></thead><tbody id="steps-start"></tbody></table>
+  </div>
+  <div class="panel">
+    <div class="row"><h2 style="margin:0;flex:1">Ende</h2><button class="btn" data-add="stop">+ Schritt</button></div>
+    <table><thead><tr><th style="width:40px">#</th><th>Befehl</th><th style="width:170px">danach warten (s)</th><th style="width:150px"></th></tr></thead><tbody id="steps-stop"></tbody></table>
+  </div>
+  <div class="row"><button class="btn primary" id="sc-save">Szene speichern</button></div>
 </section>
 
 <section id="activities">
   <div class="panel">
     <h2>Aktivitätstasten</h2>
-    <p class="hint">Diese Tasten starten eine Szene. „Off“ beendet immer die laufende Szene.</p>
-    <table><tbody id="act-rows"></tbody></table>
+    <p class="hint">Kurz drücken und lang halten (ab <span id="long-s">0,7</span> s) können je eine eigene Szene starten. Ist für „lang“ nichts eingetragen, startet die Szene sofort beim Drücken. „Off“ beendet immer die laufende Szene.</p>
+    <table><thead><tr><th style="width:22%">Taste</th><th>kurz drücken</th><th>lang halten</th></tr></thead><tbody id="act-rows"></tbody></table>
     <div class="row" style="margin-top:12px"><button class="btn primary" id="act-save">Speichern</button></div>
   </div>
 </section>
@@ -223,7 +243,7 @@ $("#km-save").onclick = async () => {
   try {
     await api("PUT", `/keymaps/${encodeURIComponent(currentKeymap)}`, keys);
     toast(`Belegung „${currentKeymap}“ gespeichert`);
-    await refreshKeymapList(currentKeymap); await loadKeymap(currentKeymap); renderScenes();
+    await refreshKeymapList(currentKeymap); await loadKeymap(currentKeymap); renderSceneList(editScene?.id);
   } catch (e) { toast(e.message, true); }
 };
 $("#learn").onclick = async () => {
@@ -241,44 +261,119 @@ $("#learn").onclick = async () => {
 };
 
 // ---------- scenes ----------
-async function renderScenes() {
-  const { keymaps } = await api("GET", "/keymaps/");
-  const body = $("#scene-rows"); body.innerHTML = "";
-  scenes.forEach(sc => {
-    const tr = document.createElement("tr");
-    const sel = document.createElement("select");
-    sel.append(opt("", "— keine —", !sc.keymap));
-    new Set([...keymaps, ...(sc.keymap ? [sc.keymap] : [])]).forEach(n => sel.append(opt(n, n, n === sc.keymap)));
-    const save = document.createElement("button"); save.className = "btn"; save.textContent = "Übernehmen";
-    save.onclick = async () => {
-      try {
-        await api("PATCH", `/scenes/${sc.id}`, { name: sc.name, keymap: sel.value || null, device_ids: (sc.devices ?? []).map(d => d.id) });
-        await loadScenes(); renderScenes(); toast(`Szene „${sc.name}“: Belegung ${sel.value || "keine"}`);
-      } catch (e) { toast(e.message, true); }
-    };
-    const td = (c) => { const d = document.createElement("td"); d.append(c); return d; };
-    tr.append(td(document.createTextNode(`${sc.name} (#${sc.id})`)), td(sel), td(save));
-    body.append(tr);
+let editScene = null;   // scene object being edited, null = new
+function stepRow(kind, commandId, delayMs) {
+  const tr = document.createElement("tr");
+  const num = document.createElement("td"); num.className = "num";
+  const c = document.createElement("td"); c.append(commandSelect(commandId));
+  const d = document.createElement("td");
+  const inp = document.createElement("input"); inp.type = "number"; inp.min = "0"; inp.step = "0.5"; inp.style.width = "90px";
+  inp.value = delayMs != null ? delayMs / 1000 : 1; d.append(inp);
+  const ctl = document.createElement("td");
+  const mk = (label, fn) => { const b = document.createElement("button"); b.className = "btn"; b.textContent = label; b.onclick = fn; b.style.padding = "4px 9px"; return b; };
+  ctl.append(
+    mk("↑", () => { if (tr.previousElementSibling) tr.parentNode.insertBefore(tr, tr.previousElementSibling); renumber(kind); }),
+    mk("↓", () => { if (tr.nextElementSibling) tr.parentNode.insertBefore(tr.nextElementSibling, tr); renumber(kind); }),
+    mk("✕", () => { tr.remove(); renumber(kind); }));
+  ctl.style.whiteSpace = "nowrap"; ctl.querySelectorAll("button").forEach(b => b.style.marginRight = "4px");
+  tr.append(num, c, d, ctl);
+  return tr;
+}
+function renumber(kind) {
+  const rows = [...document.querySelectorAll(`#steps-${kind} tr`)];
+  rows.forEach((tr, i) => {
+    tr.querySelector(".num").textContent = i + 1;
+    const inp = tr.querySelector("input"); const last = i === rows.length - 1;
+    if (last && !inp.disabled) { inp.dataset.keep = inp.value; inp.value = ""; inp.placeholder = "–"; }
+    if (!last && inp.disabled) { inp.value = inp.dataset.keep || "1"; }
+    inp.disabled = last; inp.title = last ? "Nach dem letzten Schritt wird nicht gewartet" : "";
   });
 }
+function fillSteps(kind, macro) {
+  const body = $(`#steps-${kind}`); body.innerHTML = "";
+  (macro?.command_ids ?? []).forEach((id, i) => body.append(stepRow(kind, id, macro.delays?.[i])));
+  renumber(kind);
+}
+function readSteps(kind) {
+  const rows = [...document.querySelectorAll(`#steps-${kind} tr`)];
+  const ids = [], delays = [];
+  rows.forEach((tr, i) => {
+    const v = tr.querySelector("select").value;
+    if (!v) throw new Error(`${kind === "start" ? "Start" : "Ende"}: Schritt ${i + 1} hat keinen Befehl`);
+    ids.push(Number(v));
+    if (i < rows.length - 1) delays.push(Math.round(Number(tr.querySelector("input").value || 0) * 1000));
+  });
+  return { command_ids: ids, delays };
+}
+async function renderSceneList(selectId) {
+  const sel = $("#sc-select"); sel.innerHTML = "";
+  scenes.forEach(sc => sel.append(opt(sc.id, `${sc.name} (#${sc.id})`, sc.id === selectId)));
+  const { keymaps } = await api("GET", "/keymaps/");
+  const km = $("#sc-keymap"); km.innerHTML = ""; km.append(opt("", "— keine —"));
+  keymaps.forEach(n => km.append(opt(n, n)));
+  if (scenes.length) loadSceneEditor(Number(sel.value)); else newScene();
+}
+function loadSceneEditor(id) {
+  editScene = scenes.find(s => s.id === id) ?? null;
+  $("#sc-name").value = editScene?.name ?? "";
+  const km = $("#sc-keymap");
+  if (editScene?.keymap && ![...km.options].some(o => o.value === editScene.keymap)) km.append(opt(editScene.keymap, editScene.keymap));
+  km.value = editScene?.keymap ?? "";
+  fillSteps("start", editScene?.start_macro); fillSteps("stop", editScene?.stop_macro);
+}
+function newScene() {
+  editScene = null; $("#sc-select").value = ""; $("#sc-name").value = ""; $("#sc-keymap").value = "";
+  fillSteps("start", null); fillSteps("stop", null); $("#sc-name").focus();
+}
+$("#sc-select").onchange = () => loadSceneEditor(Number($("#sc-select").value));
+$("#sc-new").onclick = newScene;
+document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const k = b.dataset.add; $(`#steps-${k}`).append(stepRow(k, null, 1000)); renumber(k); });
+async function saveMacro(existing, name, steps) {
+  if (!steps.command_ids.length) return existing?.id ?? null;
+  const body = { name, ...steps };
+  return existing ? (await api("PATCH", `/macros/${existing.id}`, body)).id : (await api("POST", "/macros/", body)).id;
+}
+$("#sc-save").onclick = async () => {
+  try {
+    const name = $("#sc-name").value.trim();
+    if (!name) throw new Error("Bitte einen Namen für die Szene eingeben");
+    const start = readSteps("start"), stop = readSteps("stop");
+    const startId = await saveMacro(editScene?.start_macro, `${name} Start`, start);
+    const stopId = await saveMacro(editScene?.stop_macro, `${name} Ende`, stop);
+    const body = { name, keymap: $("#sc-keymap").value || null, start_macro_id: startId, stop_macro_id: stopId,
+                   device_ids: (editScene?.devices ?? []).map(d => d.id) };
+    const saved = editScene ? await api("PATCH", `/scenes/${editScene.id}`, body) : await api("POST", "/scenes/", body);
+    await loadScenes(); await renderSceneList(saved.id); renderActivities();
+    toast(`Szene „${name}“ gespeichert`);
+  } catch (e) { toast(e.message, true); }
+};
+$("#sc-start").onclick = async () => {
+  if (!editScene) return toast("Szene erst speichern", true);
+  try { await api("POST", `/scenes/${editScene.id}/start`); toast(`„${editScene.name}“ gestartet`); } catch (e) { toast(e.message, true); }
+};
+$("#sc-stop").onclick = async () => {
+  try { await api("POST", "/scenes/stop"); toast("Szene beendet"); } catch (e) { toast(e.message, true); }
+};
 
 // ---------- activities ----------
 async function renderActivities() {
   const act = await api("GET", "/keymaps/activities/");
   const body = $("#act-rows"); body.innerHTML = "";
-  Object.entries(act).forEach(([button, sceneId]) => {
-    const tr = document.createElement("tr"); tr.dataset.button = button;
-    const sel = document.createElement("select");
-    sel.append(opt("", "— keine Szene —", sceneId == null));
-    scenes.forEach(sc => sel.append(opt(sc.id, sc.name, sc.id === sceneId)));
+  const sceneSel = (key) => {
+    const sel = document.createElement("select"); sel.dataset.key = key;
+    sel.append(opt("", "— keine Szene —", act[key] == null));
+    scenes.forEach(sc => sel.append(opt(sc.id, sc.name, sc.id === act[key])));
+    const td = document.createElement("td"); td.append(sel); return td;
+  };
+  ["Music", "TV", "Movie"].forEach(button => {
+    const tr = document.createElement("tr");
     const a = document.createElement("td"); a.className = "key"; a.textContent = button;
-    const b = document.createElement("td"); b.append(sel);
-    tr.append(a, b); body.append(tr);
+    tr.append(a, sceneSel(button), sceneSel(button + "@long")); body.append(tr);
   });
 }
 $("#act-save").onclick = async () => {
   const data = {};
-  document.querySelectorAll("#act-rows tr").forEach(tr => { const v = tr.querySelector("select").value; data[tr.dataset.button] = v ? Number(v) : null; });
+  document.querySelectorAll("#act-rows select").forEach(sel => { data[sel.dataset.key] = sel.value ? Number(sel.value) : null; });
   try { await api("PUT", "/keymaps/activities/", data); toast("Aktivitätstasten gespeichert"); } catch (e) { toast(e.message, true); }
 };
 
@@ -359,7 +454,9 @@ $("#c-save").onclick = async () => {
     buttonOrder = (await api("GET", "/keymaps/buttons")).command_buttons;
     const list = await refreshKeymapList();
     if (list.length) await loadKeymap($("#km-select").value);
-    renderScenes(); renderActivities();
+    const btns = await api("GET", "/keymaps/buttons");
+    $("#long-s").textContent = String(btns.long_press_seconds).replace(".", ",");
+    await renderSceneList(scenes[0]?.id); renderActivities();
 
     (enums.cec.length ? enums.cec : Object.keys(actionHelp)).forEach(a => $("#c-action").append(opt(a, a)));
     const ui = await api("GET", "/cec/ui-commands");

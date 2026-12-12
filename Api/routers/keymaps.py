@@ -9,7 +9,7 @@ from starlette.requests import Request
 from Api.models.Command import Command
 from Api.models.Scene import Scene
 from DbManager.DbManager import SessionDep
-from RemoteController.RemoteController import RemoteController
+from RemoteController.RemoteController import RemoteController, LONG_SUFFIX, LONG_PRESS_S
 
 router = APIRouter(
     prefix="/keymaps",
@@ -29,6 +29,8 @@ DEFAULT_BUTTONS = ["Off", "Music", "TV", "Movie", "BulbTop", "BulbBottom", "Plus
 # Fixed functions: "Off" always stops the current scene, the activity buttons start scenes
 ACTIVITY_BUTTONS = ["Music", "TV", "Movie"]
 RESERVED = {"Off", *ACTIVITY_BUTTONS}
+# Short press "<button>", long press "<button>@long"
+ACTIVITY_KEYS = [k for b in ACTIVITY_BUTTONS for k in (b, b + LONG_SUFFIX)]
 
 
 def remote_buttons() -> list[str]:
@@ -64,7 +66,8 @@ def _write(path: Path, data: dict):
 @router.get("/buttons", tags=["Keymaps"])
 def list_buttons():
     """Buttons of the RF remote: the ones a keymap can assign, and the activity buttons for scenes."""
-    return {"command_buttons": command_buttons(), "activity_buttons": ACTIVITY_BUTTONS}
+    return {"command_buttons": command_buttons(), "activity_buttons": ACTIVITY_BUTTONS,
+            "long_press_suffix": LONG_SUFFIX, "long_press_seconds": LONG_PRESS_S}
 
 
 @router.get("/", tags=["Keymaps"])
@@ -77,18 +80,18 @@ def list_keymaps(request: Request):
 @router.get("/activities/", tags=["Keymaps"])
 def get_activities():
     data = _read(CONFIG / "keymap_scenes.json")
-    return {b: data.get(b) for b in ACTIVITY_BUTTONS}
+    return {k: data.get(k) for k in ACTIVITY_KEYS}
 
 
 @router.put("/activities/", tags=["Keymaps"])
 def set_activities(activities: dict[str, int | None], session: SessionDep, request: Request):
-    unknown = set(activities) - set(ACTIVITY_BUTTONS)
+    unknown = set(activities) - set(ACTIVITY_KEYS)
     if unknown:
         raise HTTPException(status_code=400, detail=f"Unknown activity buttons: {sorted(unknown)}")
     for button, scene_id in activities.items():
         if scene_id is not None and session.get(Scene, scene_id) is None:
             raise HTTPException(status_code=404, detail=f"Scene {scene_id} for {button} not found")
-    data = {b: activities.get(b) for b in ACTIVITY_BUTTONS}
+    data = {k: activities.get(k) for k in ACTIVITY_KEYS}
     _write(CONFIG / "keymap_scenes.json", data)
     controller: RemoteController = request.state.controller
     controller.reload_keymaps()

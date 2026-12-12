@@ -85,7 +85,8 @@ def test_activities(client):
     cid = _command(client)
     mid = client.post("/macros/", json={"name": "m", "command_ids": [cid], "delays": []}).json()["id"]
     sid = client.post("/scenes/", json={"name": "Kodi", "start_macro_id": mid, "stop_macro_id": mid}).json()["id"]
-    assert client.put("/keymaps/activities/", json={"TV": sid}).json() == {"Music": None, "TV": sid, "Movie": None}
+    r = client.put("/keymaps/activities/", json={"TV": sid, "Music@long": sid}).json()
+    assert r == {"Music": None, "Music@long": sid, "TV": sid, "TV@long": None, "Movie": None, "Movie@long": None}
     assert client.put("/keymaps/activities/", json={"TV": 999}).status_code == 404
     assert client.put("/keymaps/activities/", json={"Off": sid}).status_code == 400
 
@@ -111,3 +112,25 @@ def test_cec_tools(client):
     log = Path(os.environ["FAKE_CEC_LOG"]).read_text()
     assert "--to 1 --user-control-pressed ui-cmd=display-information" in log
     assert any(u["name"] == "f2-red" for u in client.get("/cec/ui-commands").json())
+
+
+def test_activity_long_press(client):
+    controller = _controller(client)
+    started = []
+
+    async def fake_start(scene_id):
+        started.append(scene_id)
+
+    controller.start_scene = fake_start
+    controller.keymap_scene = {"TV": 2, "TV@long": 3, "Music": 4}
+
+    def press_release(button, hold):
+        controller.handle_button_press(button)
+        time.sleep(hold)
+        controller.handle_button_release(button)
+        time.sleep(0.3)
+
+    press_release("TV", 0.2)     # short -> 2
+    press_release("TV", 1.2)     # long  -> 3 (fires after 0.7 s, release does nothing more)
+    press_release("Music", 1.2)  # no long scene -> immediately 4
+    assert started == [2, 3, 4]
