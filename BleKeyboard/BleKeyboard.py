@@ -34,6 +34,7 @@ class BleKeyboard:
     hid_service = None
     pressed_keys = []
     pressed_media_keys = []
+    agent = None
     @classmethod
     async def create(cls):
         self = cls()
@@ -73,8 +74,12 @@ class BleKeyboard:
         Starts advertisement for the keyboard service. Call this to make the keyboard discoverable.
         Warning: Starting the advertisement might lead to previously connected devices reconnecting.
         """
-        agent = NoIoAgent()
-        await agent.register(self.bus)
+        # The pairing agent lives on a fixed D-Bus path: register it only once, a second
+        # registration fails with "interface already exported" (e.g. advertising twice)
+        if self.agent is None:
+            agent = NoIoAgent()
+            await agent.register(self.bus)
+            self.agent = agent
         adapter = await self._get_adapter()
         # Start an advert that will last for 60 seconds.
         advert = Advertisement("Virtual Keyboard", [
